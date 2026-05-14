@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>مدير المحل الاحترافي | مصطفى طاهر</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #10b981; /* أخضر زمردي */
+            --accent: #3b82f6;  /* أزرق تقني */
+            --danger: #f43f5e;  /* أحمر للديون والصرفة */
+            --text: #f8fafc;
+            --muted: #94a3b8;
+        }
+
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding-bottom: 70px;
+            user-select: none;
+        }
+
+        /* الهيدر */
+        header {
+            background: var(--card);
+            padding: 20px;
+            text-align: center;
+            border-bottom: 2px solid var(--primary);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
+
+        #headerShop { font-weight: 700; font-size: 1.2rem; color: var(--primary); }
+
+        /* شريط التنقل السفلي */
+        .tab-bar {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            background: var(--card);
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            box-shadow: 0 -4px 15px rgba(0,0,0,0.4);
+            z-index: 1000;
+        }
+
+        .tab-item {
+            color: var(--muted);
+            font-size: 11px;
+            text-align: center;
+            flex: 1;
+            transition: 0.3s;
+        }
+
+        .tab-item.active { color: var(--primary); transform: scale(1.1); }
+        .tab-icon { font-size: 20px; display: block; margin-bottom: 2px; }
+
+        /* الأقسام */
+        .section { display: none; padding: 15px; animation: slideUp 0.4s ease; }
+        .section.active { display: block; }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .card {
+            background: var(--card);
+            border-radius: 18px;
+            padding: 20px;
+            margin-bottom: 15px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        /* تصميم الإحصائيات */
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .stat-card {
+            background: rgba(255,255,255,0.03);
+            padding: 15px;
+            border-radius: 12px;
+            border-right: 4px solid var(--accent);
+        }
+        .stat-card span { font-size: 0.8rem; color: var(--muted); display: block; }
+        .stat-card b { font-size: 1.1rem; }
+
+        /* المدخلات */
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 6px; font-size: 0.9rem; color: var(--muted); }
+        input {
+            width: 100%;
+            padding: 14px;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            color: white;
+            font-size: 1rem;
+            box-sizing: border-box;
+            font-family: 'Cairo';
+        }
+
+        button {
+            width: 100%;
+            padding: 16px;
+            border-radius: 12px;
+            border: none;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.2s;
+            font-family: 'Cairo';
+        }
+
+        .btn-add { background: var(--primary); color: white; margin-top: 10px; }
+        .btn-outline { background: transparent; border: 1px solid #475569; color: var(--text); margin-top: 10px; }
+
+        /* قائمة السجل */
+        .log-item {
+            background: rgba(255,255,255,0.03);
+            margin-bottom: 10px;
+            padding: 15px;
+            border-radius: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-left: 3px solid var(--primary);
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div id="headerShop">محلي للمبيدات والأسمدة</div>
+</header>
+
+<!-- القسم 1: الرئيسية -->
+<div id="home" class="section active">
+    <div class="card">
+        <h3 style="margin-top:0">📊 ملخص الأداء العام</h3>
+        <div class="stat-grid">
+            <div class="stat-card" style="border-right-color: var(--primary);">
+                <span>إجمالي الأرباح</span>
+                <b id="dashProfit">0</b>
+            </div>
+            <div class="stat-card" style="border-right-color: var(--danger);">
+                <span>إجمالي الصرفة</span>
+                <b id="dashExpenses">0</b>
+            </div>
+            <div class="stat-card" style="border-right-color: #fbbf24;">
+                <span>إجمالي الديون</span>
+                <b id="dashDebts">0</b>
+            </div>
+            <div class="stat-card">
+                <span>إجمالي التوريد</span>
+                <b id="dashIncoming">0</b>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card" style="text-align:center">
+        <p style="color:var(--muted)">صافي الربح الفعلي بعد خصم الصرفة:</p>
+        <h1 id="netFinal" style="margin:0; color:var(--primary)">0</h1>
+    </div>
+</div>
+
+<!-- القسم 2: إضافة بيانات -->
+<div id="add" class="section">
+    <div class="card">
+        <h3>➕ إضافة تقرير اليوم</h3>
+        <div class="form-group">
+            <label>التاريخ</label>
+            <input type="date" id="inDate">
+        </div>
+        <div class="form-group">
+            <label>إجمالي البيع (بالريال)</label>
+            <input type="number" id="inSales" placeholder="0">
+        </div>
+        <div class="form-group">
+            <label>إجمالي الربح (من الدفتر)</label>
+            <input type="number" id="inProfit" placeholder="0">
+        </div>
+        <div class="form-group">
+            <label>إجمالي الصرفة (عمال/أكياس/إيجار)</label>
+            <input type="number" id="inExp" placeholder="0">
+        </div>
+        <div class="form-group">
+            <label>إجمالي الديون (مبالغ لم تُقبض اليوم)</label>
+            <input type="number" id="inDebts" placeholder="0">
+        </div>
+        <div class="form-group">
+            <label>قيمة التوريد (بضاعة دخلت المحل)</label>
+            <input type="number" id="inInc" placeholder="0">
+        </div>
+        <button class="btn-add" onclick="saveData()">حفظ وإغلاق اليوم</button>
+    </div>
+</div>
+
+<!-- القسم 3: السجل التاريخي -->
+<div id="history" class="section">
+    <h3>📂 أرشيف التقارير</h3>
+    <div id="logList"></div>
+</div>
+
+<!-- القسم 4: الإعدادات -->
+<div id="settings" class="section">
+    <div class="card">
+        <h3>⚙️ إعدادات الحساب</h3>
+        <input type="text" id="setShopName" placeholder="اسم المحل">
+        <input type="text" id="setAddress" placeholder="العنوان">
+        <input type="text" id="setPhone" placeholder="رقم التواصل">
+        <button class="btn-add" onclick="updateSettings()">تحديث البيانات</button>
+    </div>
+
+    <div class="card">
+        <h3>💾 الأمان والنسخ</h3>
+        <button class="btn-outline" onclick="exportJSON()">📥 تصدير نسخة احتياطية (JSON)</button>
+        <button class="btn-outline" onclick="document.getElementById('importFile').click()">📤 استعادة نسخة قديمة</button>
+        <input type="file" id="importFile" style="display:none" onchange="importJSON(event)">
+        <button class="btn-outline" style="border-color:var(--danger); color:var(--danger)" onclick="clearAll()">🚫 تصفير كافة البيانات</button>
+    </div>
+
+    <div class="card" style="text-align:center">
+        <p>تطوير وتصميم: مصطفى طاهر</p>
+        <button class="btn-outline" style="color:#25d366; border-color:#25d366" onclick="window.open('https://wa.me/967779355474')">تواصل مع المطور</button>
+    </div>
+</div>
+
+<!-- شريط التنقل السفلي -->
+<div class="tab-bar">
+    <div class="tab-item active" onclick="switchTab('home', this)">
+        <span class="tab-icon">🏠</span>الرئيسية
+    </div>
+    <div class="tab-item" onclick="switchTab('add', this)">
+        <span class="tab-icon">➕</span>إضافة
+    </div>
+    <div class="tab-item" onclick="switchTab('history', this)">
+        <span class="tab-icon">📂</span>السجل
+    </div>
+    <div class="tab-item" onclick="switchTab('settings', this)">
+        <span class="tab-icon">⚙️</span>الإعدادات
+    </div>
+</div>
+
+<script>
+    let db = JSON.parse(localStorage.getItem('mostafaStore')) || [];
+    let config = JSON.parse(localStorage.getItem('mostafaConfig')) || {name: 'محلي للمبيدات', address: '', phone: ''};
+
+    document.getElementById('inDate').valueAsDate = new Date();
+
+    function switchTab(id, el) {
+        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        el.classList.add('active');
+        if(id === 'home') refreshHome();
+        if(id === 'history') refreshHistory();
+    }
+
+    function saveData() {
+        const row = {
+            date: document.getElementById('inDate').value,
+            sales: parseFloat(document.getElementById('inSales').value) || 0,
+            profit: parseFloat(document.getElementById('inProfit').value) || 0,
+            exp: parseFloat(document.getElementById('inExp').value) || 0,
+            debts: parseFloat(document.getElementById('inDebts').value) || 0,
+            inc: parseFloat(document.getElementById('inInc').value) || 0
+        };
+        db.push(row);
+        localStorage.setItem('mostafaStore', JSON.stringify(db));
+        alert("تم حفظ التقرير بنجاح");
+        switchTab('home', document.querySelectorAll('.tab-item')[0]);
+    }
+
+    function refreshHome() {
+        const totalProfit = db.reduce((s, r) => s + r.profit, 0);
+        const totalExp = db.reduce((s, r) => s + r.exp, 0);
+        const totalDebts = db.reduce((s, r) => s + r.debts, 0);
+        const totalInc = db.reduce((s, r) => s + r.inc, 0);
+
+        document.getElementById('dashProfit').innerText = totalProfit.toLocaleString();
+        document.getElementById('dashExpenses').innerText = totalExp.toLocaleString();
+        document.getElementById('dashDebts').innerText = totalDebts.toLocaleString();
+        document.getElementById('dashIncoming').innerText = totalInc.toLocaleString();
+        document.getElementById('netFinal').innerText = (totalProfit - totalExp).toLocaleString();
+    }
+
+    function refreshHistory() {
+        const list = document.getElementById('logList');
+        list.innerHTML = '';
+        db.slice().reverse().forEach(r => {
+            list.innerHTML += `
+                <div class="log-item">
+                    <div>
+                        <b>${r.date}</b><br>
+                        <small style="color:var(--muted)">مبيعات: ${r.sales}</small>
+                    </div>
+                    <div style="text-align:left">
+                        <span style="color:var(--primary)">ر:+${r.profit - r.exp}</span><br>
+                        <span style="color:var(--danger)">د:${r.debts}</span>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function updateSettings() {
+        config.name = document.getElementById('setShopName').value;
+        config.address = document.getElementById('setAddress').value;
+        config.phone = document.getElementById('setPhone').value;
+        localStorage.setItem('mostafaConfig', JSON.stringify(config));
+        document.getElementById('headerShop').innerText = config.name;
+        alert("تم تحديث الإعدادات");
+    }
+
+    function exportJSON() {
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({db, config}));
+        const downloadAnchorNode = document.createElement('a');
+        downloadAnchorNode.setAttribute("href", dataStr);
+        downloadAnchorNode.setAttribute("download", "store_backup.json");
+        document.body.appendChild(downloadAnchorNode);
+        downloadAnchorNode.click();
+        downloadAnchorNode.remove();
+    }
+
+    function importJSON(event) {
+        const file = event.target.files[0];
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const data = JSON.parse(e.target.result);
+            db = data.db; config = data.config;
+            localStorage.setItem('mostafaStore', JSON.stringify(db));
+            localStorage.setItem('mostafaConfig', JSON.stringify(config));
+            location.reload();
+        };
+        reader.readAsText(file);
+    }
+
+    function clearAll() {
+        if(confirm("سيتم حذف كل السجلات، هل أنت متأكد؟")) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    // إعداد البداية
+    document.getElementById('headerShop').innerText = config.name;
+    document.getElementById('setShopName').value = config.name;
+    document.getElementById('setAddress').value = config.address;
+    document.getElementById('setPhone').value = config.phone;
+    refreshHome();
+</script>
+
+</body>
+</html>
