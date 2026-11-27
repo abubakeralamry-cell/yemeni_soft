@@ -1,6 +1,8 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { copyFileSync } from 'node:fs'
+import { PDFParse } from 'pdf-parse'
 import {
   getDashboardData,
   initializeDatabase,
@@ -26,7 +28,18 @@ import {
   saveManualJournal,
   listRolePermissions,
   saveRolePermissions,
-  saveRole
+  saveRole,
+  listBankAccounts,
+  listBankTransactions,
+  saveBankAccount,
+  saveBankTransaction,
+  listTransferAccounts,
+  saveFundTransfer,
+  listFundTransfers,
+  createPurchaseInvoiceImport,
+  listPurchaseInvoiceImports,
+  approvePurchaseInvoiceImport,
+  type PurchaseImportData
 } from './database'
 
 let mainWindow: BrowserWindow | null = null
@@ -58,6 +71,53 @@ function createWindow(): void {
   })
 }
 
+function normalizeDigits(value: string): string {
+  return value
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+}
+
+function parsePurchaseInvoiceText(text: string): PurchaseImportData {
+  const normalized = normalizeDigits(text).replace(/\u200f|\u200e/g, '')
+  const lines = normalized.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const labeled = (pattern: RegExp): string => lines.find((line) => pattern.test(line))
+    ?.replace(pattern, '').replace(/^[:：\s-]+/, '').trim() ?? ''
+  const dateText = normalized.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/)?.[0]
+    ?? normalized.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/)?.[0]
+    ?? new Date().toISOString().slice(0, 10)
+  const dateParts = dateText.match(/\d+/g) ?? []
+  const invoiceDate = dateParts[0]?.length === 4
+    ? `${dateParts[0]}-${(dateParts[1] ?? '01').padStart(2, '0')}-${(dateParts[2] ?? '01').padStart(2, '0')}`
+    : `${dateParts[2] ?? new Date().getFullYear()}-${(dateParts[1] ?? '01').padStart(2, '0')}-${(dateParts[0] ?? '01').padStart(2, '0')}`
+  const numberValue = (value: string): number => {
+    const parsed = Number(value.replace(/[٬,]/g, '').replace('٫', '.'))
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+  const linesData = lines.flatMap((line) => {
+    const match = line.match(/^(.+?)\s+([\d٬,]+(?:[٫.]\d+)?)\s+([\d٬,]+(?:[٫.]\d+)?)(?:\s+([\d٬,]+(?:[٫.]\d+)?))?$/)
+    if (!match) return []
+    const description = match[1].trim()
+    const quantity = numberValue(match[2])
+    const unitPrice = numberValue(match[3])
+    if (!description || quantity <= 0 || unitPrice < 0) return []
+    return [{ description, quantity, unitPrice }]
+  })
+  const totalLine = lines.find((line) => /(?:grand\s*)?total|الإجمالي|الاجمالي|المجموع|الصافي/i.test(line))
+  const totalNumbers = totalLine?.match(/[\d٬,]+(?:[٫.]\d+)?/g) ?? []
+  const totalMatch = totalNumbers[totalNumbers.length - 1]
+  const invoiceNumber = labeled(/^(?:invoice\s*(?:no|number)?|رقم\s*(?:الفاتورة|الفاتوره))\s*[:：-]?/i)
+  const supplierName = labeled(/^(?:supplier|vendor|اسم\s*المورد|المورد)\s*[:：-]?/i)
+  const currencyCode = /\bSAR\b|ر\.?\s*س|ريال\s*سعودي/i.test(normalized) ? 'SAR' : 'YER'
+  return {
+    supplierName,
+    invoiceNumber,
+    invoiceDate,
+    currencyCode,
+    total: totalMatch ? numberValue(totalMatch) : linesData.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
+    lines: linesData
+  }
+}
+
 app.whenReady().then(() => {
   initializeDatabase()
 
@@ -81,6 +141,13 @@ app.whenReady().then(() => {
   ipcMain.handle('cash:list', () => listCashAccounts())
   ipcMain.handle('cash:save', (_event, input) => saveCashTransaction(input))
   ipcMain.handle('cash:transactions', () => listCashTransactions())
+  ipcMain.handle('banks:list', () => listBankAccounts())
+  ipcMain.handle('banks:transactions', () => listBankTransactions())
+  ipcMain.handle('banks:save', (_event, input) => saveBankAccount(input))
+  ipcMain.handle('banks:transaction', (_event, input) => saveBankTransaction(input))
+  ipcMain.handle('funds:list', () => listTransferAccounts())
+  ipcMain.handle('funds:transfer', (_event, input) => saveFundTransfer(input))
+  ipcMain.handle('funds:transfers', () => listFundTransfers())
   ipcMain.handle('journal:save', (_event, input) => saveManualJournal(input))
   ipcMain.handle('users:list', () => listUsers())
   ipcMain.handle('users:save', (_event, input) => saveUser(input))
@@ -89,6 +156,42 @@ app.whenReady().then(() => {
   ipcMain.handle('roles:permissions', () => listRolePermissions())
   ipcMain.handle('roles:permissions:save', (_event, input) => saveRolePermissions(input))
   ipcMain.handle('reports:get', () => getReports())
+  ipcMain.handle('purchase-imports:list', () => listPurchaseInvoiceImports())
+  ipcMain.handle('purchase-imports:approve', (_event, input: { importId: number; invoice: Parameters<typeof approvePurchaseInvoiceImport>[1] }) =>
+    approvePurchaseInvoiceImport(input.importId, input.invoice))
+  ipcMain.handle('purchase-imports:open-pdf', async () => {
+    const options: OpenDialogOptions = {
+      title: 'اختيار فاتورة مشتريات PDF',
+      properties: ['openFile'],
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    }
+    const selection = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options)
+    if (selection.canceled || !selection.filePaths[0]) return null
+    const filePath = selection.filePaths[0]
+    const fileStat = await stat(filePath)
+    if (fileStat.size <= 0 || fileStat.size > 20 * 1024 * 1024) {
+      throw new Error('حجم ملف PDF يجب أن يكون بين 1 بايت و20 ميغابايت')
+    }
+    const buffer = await readFile(filePath)
+    if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('الملف المحدد ليس ملف PDF صالحاً')
+    const parser = new PDFParse({ data: buffer })
+    let extractedText: string
+    try {
+      extractedText = (await parser.getText()).text
+    } finally {
+      await parser.destroy()
+    }
+    const extractedData = parsePurchaseInvoiceText(extractedText)
+    const fileName = filePath.split(/[\\/]/).pop() || 'invoice.pdf'
+    const importId = createPurchaseInvoiceImport({
+      fileName,
+      extractedText,
+      extractedData
+    })
+    return { importId, fileName, extractedData, extractedText }
+  })
   ipcMain.handle('search:global', (_event, query) => globalSearch(query))
   ipcMain.handle('backup:create', (_event, destination?: string) => {
     const source = join(app.getPath('userData'), 'yemeni-soft.sqlite')

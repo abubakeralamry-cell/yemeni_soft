@@ -199,6 +199,57 @@ export function initializeDatabase(): Database.Database {
       notes TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS bank_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      branch_id INTEGER NOT NULL REFERENCES branches(id),
+      name TEXT NOT NULL,
+      bank_name TEXT NOT NULL,
+      account_number TEXT,
+      currency_code TEXT NOT NULL REFERENCES currencies(code),
+      opening_balance REAL NOT NULL DEFAULT 0,
+      ledger_account_id INTEGER NOT NULL REFERENCES accounts(id),
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS bank_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bank_account_id INTEGER NOT NULL REFERENCES bank_accounts(id),
+      transaction_type TEXT NOT NULL CHECK (transaction_type IN ('receipt','payment')),
+      amount REAL NOT NULL CHECK (amount > 0),
+      transaction_date TEXT NOT NULL,
+      account_id INTEGER REFERENCES accounts(id),
+      reference_type TEXT,
+      reference_id INTEGER,
+      notes TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS fund_transfers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_type TEXT NOT NULL CHECK (source_type IN ('cash','bank')),
+      source_id INTEGER NOT NULL,
+      destination_type TEXT NOT NULL CHECK (destination_type IN ('cash','bank')),
+      destination_id INTEGER NOT NULL,
+      amount REAL NOT NULL CHECK (amount > 0),
+      fee REAL NOT NULL DEFAULT 0 CHECK (fee >= 0),
+      currency_code TEXT NOT NULL REFERENCES currencies(code),
+      transaction_date TEXT NOT NULL,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id),
+      notes TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_invoice_imports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      file_name TEXT NOT NULL,
+      extracted_text TEXT NOT NULL,
+      extracted_data_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'review' CHECK (status IN ('review','approved')),
+      invoice_id INTEGER REFERENCES invoices(id),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `)
 
   seedDatabase(database)
@@ -242,7 +293,8 @@ function seedDatabase(db: Database.Database): void {
       ['4100', 'مبيعات', 'revenue', '4000'],
       ['4200', 'مرتجعات ومسموحات المبيعات', 'revenue', '4000'],
       ['5000', 'المصروفات', 'expense', null],
-      ['5100', 'تكلفة المبيعات', 'expense', '5000']
+      ['5100', 'تكلفة المبيعات', 'expense', '5000'],
+      ['5200', 'عمولات بنكية وحوالات', 'expense', '5000']
     ] as Array<[string, string, string, string | null]>
 
     for (const [code, name, accountType, parentCode] of accountSeed) {
@@ -690,6 +742,53 @@ export type PartyInput = {
     return transaction()
   }
 
+  export type PurchaseImportData = {
+    supplierName: string
+    invoiceNumber: string
+    invoiceDate: string
+    currencyCode: string
+    total: number
+    lines: Array<{ description: string; quantity: number; unitPrice: number }>
+  }
+
+  export function createPurchaseInvoiceImport(input: {
+    fileName: string
+    extractedText: string
+    extractedData: PurchaseImportData
+  }): number {
+    if (!input.extractedText.trim()) throw new Error('لم يتم استخراج نص من الملف. قد يكون PDF مصوراً ويتطلب OCR.')
+    const result = initializeDatabase().prepare(`
+      INSERT INTO purchase_invoice_imports(file_name, extracted_text, extracted_data_json)
+      VALUES (?, ?, ?)
+    `).run(input.fileName, input.extractedText, JSON.stringify(input.extractedData))
+    return Number(result.lastInsertRowid)
+  }
+
+  export function listPurchaseInvoiceImports(): unknown[] {
+    return initializeDatabase().prepare(`
+      SELECT id, file_name AS fileName, extracted_text AS extractedText,
+        extracted_data_json AS extractedDataJson, status, invoice_id AS invoiceId,
+        created_at AS createdAt
+      FROM purchase_invoice_imports ORDER BY id DESC LIMIT 50
+    `).all()
+  }
+
+  export function approvePurchaseInvoiceImport(importId: number, input: InvoiceInput): number {
+    if (input.invoiceType !== 'purchase') throw new Error('يجب اعتماد الاستيراد كفاتورة مشتريات')
+    const db = initializeDatabase()
+    return db.transaction(() => {
+      const imported = db.prepare(
+        'SELECT id, status FROM purchase_invoice_imports WHERE id = ?'
+      ).get(importId) as { id: number; status: string } | undefined
+      if (!imported) throw new Error('مسودة الاستيراد غير موجودة')
+      if (imported.status !== 'review') throw new Error('تم اعتماد هذه المسودة مسبقاً')
+      const invoiceId = saveInvoice(input)
+      db.prepare('UPDATE purchase_invoice_imports SET status = \'approved\', invoice_id = ? WHERE id = ?')
+        .run(invoiceId, importId)
+      return invoiceId
+    })()
+  }
+
   export function listCashAccounts(): unknown[] {
     const db = initializeDatabase()
     return db.prepare(
@@ -702,6 +801,246 @@ export type PartyInput = {
        LEFT JOIN cash_transactions t ON t.cash_account_id = c.id
        WHERE c.active = 1 GROUP BY c.id`
     ).all()
+  }
+
+  export function listBankAccounts(): unknown[] {
+    return initializeDatabase().prepare(`
+      SELECT b.id, b.name, b.bank_name AS bankName, b.account_number AS accountNumber,
+        b.branch_id AS branchId, br.name AS branchName, b.currency_code AS currencyCode,
+        b.opening_balance AS openingBalance, b.ledger_account_id AS ledgerAccountId,
+        b.opening_balance + COALESCE(SUM(CASE WHEN t.transaction_type = 'receipt' THEN t.amount
+                                              WHEN t.transaction_type = 'payment' THEN -t.amount ELSE 0 END), 0) AS balance
+      FROM bank_accounts b
+      JOIN branches br ON br.id = b.branch_id
+      LEFT JOIN bank_transactions t ON t.bank_account_id = b.id
+      WHERE b.active = 1
+      GROUP BY b.id
+      ORDER BY b.id DESC
+    `).all()
+  }
+
+  export function saveBankAccount(input: {
+    branchId?: number
+    name: string
+    bankName: string
+    accountNumber?: string
+    currencyCode: string
+    openingBalance?: number
+  }): number {
+    const name = input.name.trim()
+    const bankName = input.bankName.trim()
+    const openingBalance = input.openingBalance ?? 0
+    if (!name || !bankName || !Number.isFinite(openingBalance) || openingBalance < 0) {
+      throw new Error('بيانات البنك أو الرصيد الافتتاحي غير صالحة')
+    }
+    const db = initializeDatabase()
+    return db.transaction(() => {
+      const branch = input.branchId
+        ? db.prepare('SELECT id FROM branches WHERE id = ? AND active = 1').get(input.branchId) as { id: number } | undefined
+        : db.prepare('SELECT id FROM branches WHERE active = 1 ORDER BY id LIMIT 1').get() as { id: number } | undefined
+      if (!branch) throw new Error('الفرع المحدد غير موجود أو غير نشط')
+      const currency = db.prepare('SELECT code FROM currencies WHERE code = ?').get(input.currencyCode)
+      if (!currency) throw new Error('العملة المحددة غير معرفة')
+      const parent = db.prepare('SELECT id FROM accounts WHERE code = \'1100\'').get() as { id: number } | undefined
+      if (!parent) throw new Error('الحساب الأب للنقدية غير موجود')
+      const ledger = db.prepare(
+        'INSERT INTO accounts(code, name, account_type, parent_id) VALUES (?, ?, \'asset\', ?)'
+      ).run(`BANK-${randomUUID()}`, `${bankName} - ${name}`, parent.id)
+      const ledgerAccountId = Number(ledger.lastInsertRowid)
+      const result = db.prepare(`
+        INSERT INTO bank_accounts(branch_id, name, bank_name, account_number, currency_code, opening_balance, ledger_account_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(branch.id, name, bankName, input.accountNumber?.trim() ?? '', input.currencyCode, openingBalance, ledgerAccountId)
+      if (openingBalance > 0) {
+        const equity = db.prepare('SELECT id FROM accounts WHERE code = \'3000\'').get() as { id: number }
+        createJournalEntry(db, {
+          branchId: branch.id,
+          entryDate: new Date().toISOString().slice(0, 10),
+          description: `رصيد افتتاحي للبنك ${name}`,
+          lines: [
+            { accountId: ledgerAccountId, debit: openingBalance, credit: 0, currencyCode: input.currencyCode },
+            { accountId: equity.id, debit: 0, credit: openingBalance, currencyCode: input.currencyCode }
+          ]
+        })
+      }
+      return Number(result.lastInsertRowid)
+    })()
+  }
+
+  export function saveBankTransaction(input: {
+    bankAccountId: number
+    transactionType: 'receipt' | 'payment'
+    amount: number
+    transactionDate: string
+    accountId: number
+    notes?: string
+  }): number {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('المبلغ يجب أن يكون أكبر من صفر')
+    if (!['receipt', 'payment'].includes(input.transactionType)) throw new Error('نوع حركة البنك غير صالح')
+    const db = initializeDatabase()
+    return db.transaction(() => {
+      const bank = db.prepare(`
+        SELECT id, branch_id AS branchId, currency_code AS currencyCode, ledger_account_id AS ledgerAccountId
+        FROM bank_accounts WHERE id = ? AND active = 1
+      `).get(input.bankAccountId) as { id: number; branchId: number; currencyCode: string; ledgerAccountId: number } | undefined
+      const counterpart = db.prepare('SELECT id FROM accounts WHERE id = ? AND active = 1')
+        .get(input.accountId) as { id: number } | undefined
+      if (!bank || !counterpart) throw new Error('البنك أو الحساب المقابل غير موجود أو غير نشط')
+      const result = db.prepare(`
+        INSERT INTO bank_transactions(bank_account_id, transaction_type, amount, transaction_date, account_id, notes)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(input.bankAccountId, input.transactionType, input.amount, input.transactionDate, input.accountId, input.notes ?? '')
+      createJournalEntry(db, {
+        branchId: bank.branchId,
+        entryDate: input.transactionDate,
+        description: input.notes?.trim() || (input.transactionType === 'receipt' ? 'إيداع بنكي' : 'سحب بنكي'),
+        lines: input.transactionType === 'receipt'
+          ? [
+              { accountId: bank.ledgerAccountId, debit: input.amount, credit: 0, currencyCode: bank.currencyCode },
+              { accountId: input.accountId, debit: 0, credit: input.amount, currencyCode: bank.currencyCode }
+            ]
+          : [
+              { accountId: input.accountId, debit: input.amount, credit: 0, currencyCode: bank.currencyCode },
+              { accountId: bank.ledgerAccountId, debit: 0, credit: input.amount, currencyCode: bank.currencyCode }
+            ]
+      })
+      return Number(result.lastInsertRowid)
+    })()
+  }
+
+  export function listBankTransactions(): unknown[] {
+    return initializeDatabase().prepare(`
+      SELECT t.id, t.transaction_type AS transactionType, t.amount,
+        t.transaction_date AS transactionDate, t.notes, b.bank_name AS bankName,
+        b.name AS bankAccountName, b.currency_code AS currencyCode,
+        a.code AS accountCode, a.name AS accountName
+      FROM bank_transactions t
+      JOIN bank_accounts b ON b.id = t.bank_account_id
+      LEFT JOIN accounts a ON a.id = t.account_id
+      ORDER BY t.id DESC LIMIT 100
+    `).all()
+  }
+
+  export function listTransferAccounts(): Array<{
+    key: string
+    type: 'cash' | 'bank'
+    id: number
+    name: string
+    currencyCode: string
+    branchId: number
+    balance: number
+  }> {
+    const db = initializeDatabase()
+    const cash = db.prepare(`
+      SELECT 'cash' AS type, c.id, c.name, c.currency_code AS currencyCode, c.branch_id AS branchId,
+        c.opening_balance + COALESCE(SUM(CASE WHEN t.transaction_type = 'receipt' THEN t.amount
+                                              WHEN t.transaction_type = 'payment' THEN -t.amount ELSE 0 END), 0) AS balance
+      FROM cash_accounts c LEFT JOIN cash_transactions t ON t.cash_account_id = c.id
+      WHERE c.active = 1 GROUP BY c.id
+    `).all() as Array<{ type: 'cash'; id: number; name: string; currencyCode: string; branchId: number; balance: number }>
+    const banks = db.prepare(`
+      SELECT 'bank' AS type, b.id, b.name, b.currency_code AS currencyCode, b.branch_id AS branchId,
+        b.opening_balance + COALESCE(SUM(CASE WHEN t.transaction_type = 'receipt' THEN t.amount
+                                              WHEN t.transaction_type = 'payment' THEN -t.amount ELSE 0 END), 0) AS balance
+      FROM bank_accounts b LEFT JOIN bank_transactions t ON t.bank_account_id = b.id
+      WHERE b.active = 1 GROUP BY b.id
+    `).all() as Array<{ type: 'bank'; id: number; name: string; currencyCode: string; branchId: number; balance: number }>
+    return [...cash, ...banks].map((account) => ({ ...account, key: `${account.type}:${account.id}` }))
+  }
+
+  export function saveFundTransfer(input: {
+    sourceType: 'cash' | 'bank'
+    sourceId: number
+    destinationType: 'cash' | 'bank'
+    destinationId: number
+    amount: number
+    fee?: number
+    transactionDate: string
+    notes?: string
+  }): number {
+    const fee = input.fee ?? 0
+    if (!['cash', 'bank'].includes(input.sourceType) || !['cash', 'bank'].includes(input.destinationType) ||
+      input.sourceType === input.destinationType && input.sourceId === input.destinationId) {
+      throw new Error('حسابات التحويل غير صالحة')
+    }
+    if (!Number.isFinite(input.amount) || input.amount <= 0 || !Number.isFinite(fee) || fee < 0) {
+      throw new Error('مبلغ الحوالة أو العمولة غير صالح')
+    }
+    const db = initializeDatabase()
+    return db.transaction(() => {
+      const getFund = (type: 'cash' | 'bank', id: number) => type === 'cash'
+        ? db.prepare(`
+            SELECT c.id, c.branch_id AS branchId, c.currency_code AS currencyCode,
+              c.opening_balance + COALESCE(SUM(CASE WHEN t.transaction_type = 'receipt' THEN t.amount
+                                                    WHEN t.transaction_type = 'payment' THEN -t.amount ELSE 0 END), 0) AS balance,
+              (SELECT id FROM accounts WHERE code = '1100') AS ledgerAccountId
+            FROM cash_accounts c LEFT JOIN cash_transactions t ON t.cash_account_id = c.id
+            WHERE c.id = ? AND c.active = 1 GROUP BY c.id
+          `).get(id) as { id: number; branchId: number; currencyCode: string; balance: number; ledgerAccountId: number } | undefined
+        : db.prepare(`
+            SELECT b.id, b.branch_id AS branchId, b.currency_code AS currencyCode,
+              b.opening_balance + COALESCE(SUM(CASE WHEN t.transaction_type = 'receipt' THEN t.amount
+                                                    WHEN t.transaction_type = 'payment' THEN -t.amount ELSE 0 END), 0) AS balance,
+              b.ledger_account_id AS ledgerAccountId
+            FROM bank_accounts b LEFT JOIN bank_transactions t ON t.bank_account_id = b.id
+            WHERE b.id = ? AND b.active = 1 GROUP BY b.id
+          `).get(id) as { id: number; branchId: number; currencyCode: string; balance: number; ledgerAccountId: number } | undefined
+      const source = getFund(input.sourceType, input.sourceId)
+      const destination = getFund(input.destinationType, input.destinationId)
+      if (!source || !destination) throw new Error('حساب المصدر أو الوجهة غير موجود أو غير نشط')
+      if (source.branchId !== destination.branchId) throw new Error('التحويل بين الفروع غير مدعوم في هذه الدفعة')
+      if (source.currencyCode !== destination.currencyCode) throw new Error('يجب تطابق عملة حسابي التحويل حالياً')
+      if (source.balance < input.amount + fee) throw new Error('الرصيد غير كافٍ لتغطية الحوالة والعمولة')
+      const commission = db.prepare('SELECT id FROM accounts WHERE code = \'5200\'').get() as { id: number } | undefined
+      if (fee > 0 && !commission) throw new Error('حساب العمولات البنكية غير موجود')
+
+      const date = input.transactionDate
+
+      const lines: JournalLineInput[] = [
+        { accountId: destination.ledgerAccountId, debit: input.amount, credit: 0, currencyCode: source.currencyCode, memo: 'استلام حوالة' },
+        { accountId: source.ledgerAccountId, debit: 0, credit: input.amount + fee, currencyCode: source.currencyCode, memo: 'إرسال حوالة' }
+      ]
+      if (fee > 0) lines.push({
+        accountId: commission!.id, debit: fee, credit: 0, currencyCode: source.currencyCode, memo: 'عمولة حوالة'
+      })
+      const journalId = createJournalEntry(db, {
+        branchId: source.branchId,
+        entryDate: date,
+        description: `حوالة ${input.sourceType}:${input.sourceId} إلى ${input.destinationType}:${input.destinationId}`,
+        lines
+      })
+      const transfer = db.prepare(`
+        INSERT INTO fund_transfers(source_type, source_id, destination_type, destination_id, amount, fee, currency_code, transaction_date, journal_entry_id, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(input.sourceType, input.sourceId, input.destinationType, input.destinationId,
+        input.amount, fee, source.currencyCode, date, journalId, input.notes ?? '')
+      const transferId = Number(transfer.lastInsertRowid)
+      const insertCash = db.prepare(`
+        INSERT INTO cash_transactions(cash_account_id, transaction_type, amount, transaction_date, reference_type, reference_id, notes)
+        VALUES (?, ?, ?, ?, 'transfer', ?, ?)
+      `)
+      const insertBank = db.prepare(`
+        INSERT INTO bank_transactions(bank_account_id, transaction_type, amount, transaction_date, reference_type, reference_id, notes)
+        VALUES (?, ?, ?, ?, 'transfer', ?, ?)
+      `)
+      if (input.sourceType === 'cash') insertCash.run(input.sourceId, 'payment', input.amount + fee, date, transferId, input.notes ?? '')
+      else insertBank.run(input.sourceId, 'payment', input.amount + fee, date, transferId, input.notes ?? '')
+      if (input.destinationType === 'cash') insertCash.run(input.destinationId, 'receipt', input.amount, date, transferId, input.notes ?? '')
+      else insertBank.run(input.destinationId, 'receipt', input.amount, date, transferId, input.notes ?? '')
+      return transferId
+    })()
+  }
+
+  export function listFundTransfers(): unknown[] {
+    return initializeDatabase().prepare(`
+      SELECT t.id, t.transaction_date AS transactionDate, t.source_type AS sourceType,
+        t.destination_type AS destinationType, t.amount, t.fee, t.currency_code AS currencyCode, t.notes,
+        CASE WHEN t.source_type = 'cash' THEN (SELECT name FROM cash_accounts WHERE id = t.source_id)
+             ELSE (SELECT name FROM bank_accounts WHERE id = t.source_id) END AS sourceName,
+        CASE WHEN t.destination_type = 'cash' THEN (SELECT name FROM cash_accounts WHERE id = t.destination_id)
+             ELSE (SELECT name FROM bank_accounts WHERE id = t.destination_id) END AS destinationName
+      FROM fund_transfers t ORDER BY t.id DESC LIMIT 100
+    `).all()
   }
 
   export function saveCashTransaction(input: {

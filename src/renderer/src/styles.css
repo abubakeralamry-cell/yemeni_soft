@@ -295,3 +295,11 @@ td { height: 46px; border-bottom: 1px solid #f0f2f5; color: #344258; font-size: 
 .account-balance-panel { grid-column: 1 / -1; }
 .report-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .report-layout .account-balance-panel .table-panel { min-height: 240px; }
+.bank-layout, .purchase-import-layout, .transfer-layout { display: grid; gap: 14px; }
+.bank-layout .split-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.transfer-form { max-width: 760px; }
+.purchase-import-layout > .split-layout { margin-top: 0; }
+.imported-lines { display: grid; gap: 10px; }
+.imported-line { display: grid; gap: 8px; border: 1px solid #e8ecf1; border-radius: 8px; padding: 10px; }
+.imported-line > strong { color: #344258; font-size: 12px; }
+.extracted-pdf-text { max-height: 560px; overflow: auto; margin: 0; padding: 16px; direction: rtl; white-space: pre-wrap; overflow-wrap: anywhere; color: #4d5b70; font: 11px/1.8 'Cairo', 'Segoe UI', sans-serif; }
