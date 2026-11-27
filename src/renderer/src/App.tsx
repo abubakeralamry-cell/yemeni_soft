@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-type Section = 'dashboard' | 'accounts' | 'inventory' | 'sales' | 'cash' | 'reports' | 'users' | 'backup'
+type Section = 'dashboard' | 'accounts' | 'inventory' | 'sales' | 'cash' | 'reports' | 'users' | 'backup' | 'operations' | 'configuration'
 
 declare global {
   interface Window {
@@ -38,6 +38,43 @@ declare global {
       fundsList: () => Promise<unknown[]>
       fundTransferSave: (input: unknown) => Promise<number>
       fundTransfersList: () => Promise<unknown[]>
+      currenciesList: () => Promise<unknown[]>
+      exchangeRateSave: (input: unknown) => Promise<void>
+      branchesList: () => Promise<unknown[]>
+      branchSave: (input: unknown) => Promise<number>
+      fuelList: () => Promise<unknown[]>
+      fuelTankSave: (input: unknown) => Promise<number>
+      fuelPumpSave: (input: unknown) => Promise<number>
+      fuelSaleSave: (input: unknown) => Promise<number>
+      fuelCountsList: () => Promise<unknown[]>
+      manufacturingRecipesList: () => Promise<unknown[]>
+      manufacturingRecipeSave: (input: unknown) => Promise<number>
+      productionOrderComplete: (input: unknown) => Promise<number>
+      productionOrdersList: () => Promise<unknown[]>
+      retailVariantsList: () => Promise<unknown[]>
+      retailVariantSave: (input: unknown) => Promise<number>
+      retailWastageSave: (input: unknown) => Promise<number>
+      retailWastageList: () => Promise<unknown[]>
+      hospitalityTablesList: () => Promise<unknown[]>
+      hospitalityTableSave: (input: unknown) => Promise<number>
+      hospitalityOrderOpen: (input: unknown) => Promise<number>
+      hospitalityOrderItemAdd: (input: unknown) => Promise<void>
+      hospitalityOrderClose: (input: unknown) => Promise<number>
+      hotelRoomsList: () => Promise<unknown[]>
+      hotelRoomSave: (input: unknown) => Promise<number>
+      hotelReservationSave: (input: unknown) => Promise<number>
+      hotelReservationsList: () => Promise<unknown[]>
+      hotelCheckout: (input: unknown) => Promise<number>
+      medicalPatientsList: () => Promise<unknown[]>
+      medicalPatientSave: (input: unknown) => Promise<number>
+      medicalAppointmentsList: () => Promise<unknown[]>
+      medicalAppointmentSave: (input: unknown) => Promise<number>
+      medicalServicesList: () => Promise<unknown[]>
+      medicalServiceSave: (input: unknown) => Promise<number>
+      medicalEncounterSave: (input: unknown) => Promise<number>
+      dentalPlansList: () => Promise<unknown[]>
+      dentalPlanSave: (input: unknown) => Promise<number>
+      dentalSessionComplete: (input: unknown) => Promise<number>
       journalSave: (input: unknown) => Promise<number>
       usersList: () => Promise<unknown[]>
       usersSave: (input: unknown) => Promise<number>
@@ -63,7 +100,9 @@ const sections: Array<{ id: Section; label: string; icon: string }> = [
   { id: 'cash', label: 'الصناديق والمحاسبة', icon: '◫' },
   { id: 'reports', label: 'التقارير', icon: '▥' },
   { id: 'users', label: 'المستخدمون والصلاحيات', icon: '♙' },
-  { id: 'backup', label: 'النسخ والبحث', icon: '⌕' }
+  { id: 'backup', label: 'النسخ والبحث', icon: '⌕' },
+  { id: 'operations', label: 'القطاعات التشغيلية', icon: '▧' },
+  { id: 'configuration', label: 'الفروع والعملات', icon: '◉' }
 ]
 
 export default function App() {
@@ -123,6 +162,8 @@ export default function App() {
         {active === 'reports' && <Reports />}
         {active === 'users' && <UsersAndPermissions />}
         {active === 'backup' && <BackupAndSearch />}
+        {active === 'operations' && <IndustryOperations />}
+        {active === 'configuration' && <BranchesAndCurrencies />}
       </main>
 
       <footer className="statusbar">
@@ -265,7 +306,7 @@ type PurchasePdfImportData = {
   total: number
   lines: Array<{ description: string; quantity: number; unitPrice: number }>
 }
-type PurchasePdfImportResult = { importId: number; fileName: string; extractedData: PurchasePdfImportData; extractedText: string }
+type PurchasePdfImportResult = { importId: number; fileName: string; extractedData: PurchasePdfImportData; extractedText: string; ocrUsed?: boolean }
 
 function AccountsAndParties() {
   const [tab, setTab] = useState<'accounts' | 'parties'>('accounts')
@@ -529,6 +570,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
     extractedDataJson: string
     status: string
     invoiceId: number | null
+    ocrUsed: number
     createdAt: string
   }>>([])
   const [selected, setSelected] = useState<PurchasePdfImportResult | null>(null)
@@ -550,7 +592,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
 
   const loadDraft = (draft: typeof imports[number]) => {
     const data = JSON.parse(draft.extractedDataJson) as PurchasePdfImportData
-    setSelected({ importId: draft.id, fileName: draft.fileName, extractedData: data, extractedText: draft.extractedText })
+    setSelected({ importId: draft.id, fileName: draft.fileName, extractedData: data, extractedText: draft.extractedText, ocrUsed: Boolean(draft.ocrUsed) })
     setExtractedText(draft.extractedText)
     const matchedParty = parties.find((party) => party.name.trim() === data.supplierName.trim())
     setSupplierId(matchedParty ? String(matchedParty.id) : '')
@@ -561,7 +603,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
       unitPrice: String(line.unitPrice)
     })))
     setError('')
-    setMessage('')
+    setMessage(draft.ocrUsed ? 'هذه المسودة استُخرجت باستخدام OCR؛ دقّق الأرقام والبنود قبل اعتمادها.' : '')
   }
 
   const openPdf = async () => {
@@ -580,7 +622,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
       })))
       const matchedParty = parties.find((party) => party.name.trim() === imported.extractedData.supplierName.trim())
       setSupplierId(matchedParty ? String(matchedParty.id) : '')
-      setMessage(`تم استخراج المسودة من ${imported.fileName}. راجع البيانات واربط كل بند بصنف قبل الاعتماد.`)
+      setMessage(`تم استخراج المسودة من ${imported.fileName}${imported.ocrUsed ? ' باستخدام OCR (عربي/إنجليزي)' : ''}. راجع البيانات واربط كل بند بصنف قبل الاعتماد.`)
       await refresh()
     } catch (reason) {
       setError(getErrorMessage(reason))
@@ -628,7 +670,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
           <button type="button" className="primary-button" onClick={() => void openPdf()}>رفع ملف PDF</button>
         </div>
         <div className="form-grid">
-          <p className="helper-text">يُحفظ الملف كمسودة بعد استخراج النص. قد تحتاج ملفات PDF الممسوحة ضوئيًا إلى OCR؛ راجع الكميات والأسعار وربط الأصناف قبل الاعتماد.</p>
+          <p className="helper-text">يُستخرج النص مباشرة من PDF النصي، وتستخدم الملفات الممسوحة OCR عربي/إنجليزي (حتى 10 صفحات). تُحفظ النتيجة كمسودة للمراجعة وربط الأصناف قبل الاعتماد.</p>
           {error && <p className="error-message" role="alert">{error}</p>}
           {message && <p className="success-message" role="status">{message}</p>}
         </div>
@@ -638,7 +680,7 @@ function PurchasePdfImport({ products, parties }: { products: ProductRow[]; part
           <div className="panel-header"><h2>مسودات وعمليات الاستيراد</h2></div>
           <div className="table-wrap"><table><thead><tr><th>الملف</th><th>التاريخ</th><th>الحالة</th><th>فاتورة</th><th /></tr></thead>
             <tbody>{imports.map((draft) => <tr key={draft.id}>
-              <td>{draft.fileName}</td><td>{draft.createdAt}</td><td>{draft.status === 'review' ? 'بانتظار المراجعة' : 'معتمد'}</td>
+              <td>{draft.fileName}</td><td>{draft.createdAt}</td><td>{draft.status === 'review' ? 'بانتظار المراجعة' : 'معتمد'}{draft.ocrUsed ? ' · OCR' : ''}</td>
               <td>{draft.invoiceId ?? ''}</td><td>{draft.status === 'review' && <button className="secondary-button" type="button" onClick={() => loadDraft(draft)}>فتح للمراجعة</button>}</td>
             </tr>)}</tbody>
           </table></div>
@@ -697,7 +739,7 @@ function CashAndAccounting() {
   const [cashAccounts, setCashAccounts] = useState<Array<{ id: number; name: string; currencyCode: string; balance: number }>>([])
   const [banks, setBanks] = useState<Array<{ id: number; name: string; bankName: string; accountNumber: string; currencyCode: string; balance: number }>>([])
   const [bankTransactions, setBankTransactions] = useState<Array<Record<string, unknown>>>([])
-  const [funds, setFunds] = useState<Array<{ key: string; type: 'cash' | 'bank'; id: number; name: string; currencyCode: string; balance: number }>>([])
+  const [funds, setFunds] = useState<Array<{ key: string; type: 'cash' | 'bank'; id: number; name: string; branchName: string; currencyCode: string; balance: number }>>([])
   const [transfers, setTransfers] = useState<Array<Record<string, unknown>>>([])
   const [accounts, setAccounts] = useState<AccountRow[]>([])
   const [transactions, setTransactions] = useState<Array<Record<string, unknown>>>([])
@@ -705,7 +747,7 @@ function CashAndAccounting() {
   const [form, setForm] = useState({ cashAccountId: '', accountId: '', transactionType: 'receipt', amount: '', transactionDate: new Date().toISOString().slice(0, 10), notes: '' })
   const [bankForm, setBankForm] = useState({ name: '', bankName: '', accountNumber: '', currencyCode: 'YER', openingBalance: '0' })
   const [bankTransaction, setBankTransaction] = useState({ bankAccountId: '', accountId: '', transactionType: 'receipt', amount: '', transactionDate: new Date().toISOString().slice(0, 10), notes: '' })
-  const [transferForm, setTransferForm] = useState({ source: '', destination: '', amount: '', fee: '0', transactionDate: new Date().toISOString().slice(0, 10), notes: '' })
+  const [transferForm, setTransferForm] = useState({ source: '', destination: '', amount: '', exchangeRate: '1', fee: '0', transactionDate: new Date().toISOString().slice(0, 10), notes: '' })
   const [journal, setJournal] = useState({ debitAccountId: '', creditAccountId: '', amount: '', entryDate: new Date().toISOString().slice(0, 10), description: '' })
   const [error, setError] = useState('')
   const refresh = () => {
@@ -777,6 +819,10 @@ function CashAndAccounting() {
     const [sourceType, sourceId] = transferForm.source.split(':')
     const [destinationType, destinationId] = transferForm.destination.split(':')
     if (!sourceType || !sourceId || !destinationType || !destinationId) return
+    const sourceFund = funds.find((fund) => fund.key === transferForm.source)
+    const destinationFund = funds.find((fund) => fund.key === transferForm.destination)
+    const exchangeRate = sourceFund?.currencyCode === destinationFund?.currencyCode ? 1 : Number(transferForm.exchangeRate)
+    const destinationAmount = Number(transferForm.amount) * exchangeRate
     setError('')
     try {
       await window.desktop.fundTransferSave({
@@ -785,6 +831,8 @@ function CashAndAccounting() {
         destinationType,
         destinationId: Number(destinationId),
         amount: Number(transferForm.amount),
+        exchangeRate,
+        destinationAmount,
         fee: Number(transferForm.fee),
         transactionDate: transferForm.transactionDate,
         notes: transferForm.notes
@@ -882,20 +930,33 @@ function CashAndAccounting() {
           <article className="panel form-panel">
             <div className="panel-header"><h2>تحويل بين الصناديق والبنوك</h2></div>
             <form onSubmit={saveTransfer} className="form-grid transfer-form">
-              <label>من الحساب<select required value={transferForm.source} onChange={(e) => setTransferForm({ ...transferForm, source: e.target.value })}><option value="">اختر المصدر</option>{funds.map((fund) => <option key={fund.key} value={fund.key}>{fund.type === 'cash' ? 'صندوق' : 'بنك'} · {fund.name} · {fund.balance} {fund.currencyCode}</option>)}</select></label>
-              <label>إلى الحساب<select required value={transferForm.destination} onChange={(e) => setTransferForm({ ...transferForm, destination: e.target.value })}><option value="">اختر الوجهة</option>{funds.filter((fund) => fund.key !== transferForm.source).map((fund) => <option key={fund.key} value={fund.key}>{fund.type === 'cash' ? 'صندوق' : 'بنك'} · {fund.name} · {fund.balance} {fund.currencyCode}</option>)}</select></label>
+              <label>من الحساب<select required value={transferForm.source} onChange={(e) => setTransferForm({ ...transferForm, source: e.target.value })}><option value="">اختر المصدر</option>{funds.map((fund) => <option key={fund.key} value={fund.key}>{fund.type === 'cash' ? 'صندوق' : 'بنك'} · {fund.name} · {fund.branchName} · {fund.balance} {fund.currencyCode}</option>)}</select></label>
+              <label>إلى الحساب<select required value={transferForm.destination} onChange={(e) => setTransferForm({ ...transferForm, destination: e.target.value })}><option value="">اختر الوجهة</option>{funds.filter((fund) => fund.key !== transferForm.source).map((fund) => <option key={fund.key} value={fund.key}>{fund.type === 'cash' ? 'صندوق' : 'بنك'} · {fund.name} · {fund.branchName} · {fund.balance} {fund.currencyCode}</option>)}</select></label>
               <label>المبلغ<input type="number" min="0.01" step="0.01" required value={transferForm.amount} onChange={(e) => setTransferForm({ ...transferForm, amount: e.target.value })} /></label>
+              {funds.find((fund) => fund.key === transferForm.source)?.currencyCode !== funds.find((fund) => fund.key === transferForm.destination)?.currencyCode &&
+                <label>سعر الصرف (وحدة الوجهة لكل وحدة مصدر)<input type="number" min="0.000001" step="0.000001" required value={transferForm.exchangeRate} onChange={(e) => setTransferForm({ ...transferForm, exchangeRate: e.target.value })} /></label>}
+              <p className="helper-text">
+                المصدر: {funds.find((fund) => fund.key === transferForm.source)?.branchName ?? '—'} / {funds.find((fund) => fund.key === transferForm.source)?.currencyCode ?? '—'}
+                {' · '}الوجهة: {funds.find((fund) => fund.key === transferForm.destination)?.branchName ?? '—'} / {funds.find((fund) => fund.key === transferForm.destination)?.currencyCode ?? '—'}
+                {transferForm.amount && ` · يصل ${(
+                  Number(transferForm.amount) *
+                  (funds.find((fund) => fund.key === transferForm.source)?.currencyCode === funds.find((fund) => fund.key === transferForm.destination)?.currencyCode
+                    ? 1 : Number(transferForm.exchangeRate))
+                ).toLocaleString('ar-YE')} ${funds.find((fund) => fund.key === transferForm.destination)?.currencyCode ?? ''}`}
+              </p>
               <label>العمولة<input type="number" min="0" step="0.01" value={transferForm.fee} onChange={(e) => setTransferForm({ ...transferForm, fee: e.target.value })} /></label>
               <label>التاريخ<input type="date" value={transferForm.transactionDate} onChange={(e) => setTransferForm({ ...transferForm, transactionDate: e.target.value })} /></label>
               <label>البيان<input value={transferForm.notes} onChange={(e) => setTransferForm({ ...transferForm, notes: e.target.value })} /></label>
-              <p className="helper-text">العمولة تُخصم من المصدر وتُرحّل إلى حساب مصروف العمولات. الدفعة الحالية تشترط تطابق العملة والفرع.</p>
+              <p className="helper-text">العمولة تُخصم من المصدر وتُرحّل إلى المصروف؛ التحويل بين عملتين أو فرعين مسموح ويُظهر سعر الصرف ومبلغ الوجهة قبل الترحيل.</p>
               <button className="primary-button" type="submit">تنفيذ وترحيل الحوالة</button>
               {error && <p className="error-message" role="alert">{error}</p>}
             </form>
           </article>
           <DataTable rows={transfers} columns={[
             ['transactionDate', 'التاريخ'], ['sourceName', 'من'], ['destinationName', 'إلى'],
-            ['amount', 'المبلغ'], ['fee', 'العمولة'], ['currencyCode', 'العملة'], ['notes', 'البيان']
+            ['amount', 'مبلغ المصدر'], ['currencyCode', 'عملة المصدر'], ['destinationAmount', 'مبلغ الوجهة'],
+            ['destinationCurrencyCode', 'عملة الوجهة'], ['exchangeRate', 'سعر الصرف'],
+            ['sourceBranchName', 'فرع المصدر'], ['destinationBranchName', 'فرع الوجهة'], ['fee', 'العمولة'], ['notes', 'البيان']
           ]} />
         </div>
       ) : (
@@ -1067,3 +1128,284 @@ function BackupAndSearch() {
     </section>
   )
 }
+
+type SectorRow = Record<string, unknown>
+type BranchOption = { id: number; name: string }
+type WarehouseOption = { id: number; name: string; branchId: number; branchName: string }
+type SectorProduct = { id: number; name: string; sku: string; salePrice: number }
+type SectorParty = { id: number; name: string }
+
+function BranchesAndCurrencies() {
+    const [branches, setBranches] = useState<SectorRow[]>([])
+    const [currencies, setCurrencies] = useState<SectorRow[]>([])
+    const [branch, setBranch] = useState({ name: '', address: '', phone: '' })
+    const [rate, setRate] = useState({ currencyCode: 'SAR', rateToBase: '', rateDate: new Date().toISOString().slice(0, 10) })
+    const [notice, setNotice] = useState('')
+
+    const refresh = () => {
+      window.desktop.branchesList().then((items) => setBranches(items as SectorRow[])).catch((error: Error) => setNotice(error.message))
+      window.desktop.currenciesList().then((items) => setCurrencies(items as SectorRow[])).catch((error: Error) => setNotice(error.message))
+    }
+    useEffect(() => { refresh() }, [])
+
+    return (
+      <section className="content module-page">
+        {notice && <p className="error-banner">{notice}</p>}
+        <div className="split-layout">
+          <article className="panel form-panel">
+            <div className="panel-header"><h2>إضافة فرع</h2></div>
+            <form className="form-grid" onSubmit={async (event) => {
+              event.preventDefault()
+              try {
+                await window.desktop.branchSave(branch)
+                setBranch({ name: '', address: '', phone: '' })
+                setNotice('تم إنشاء الفرع ومخزنه وصندوقه الافتراضي.')
+                refresh()
+              } catch (error) { setNotice(error instanceof Error ? error.message : String(error)) }
+            }}>
+              <label>اسم الفرع<input required value={branch.name} onChange={(event) => setBranch({ ...branch, name: event.target.value })} /></label>
+              <label>العنوان<input value={branch.address} onChange={(event) => setBranch({ ...branch, address: event.target.value })} /></label>
+              <label>الهاتف<input value={branch.phone} onChange={(event) => setBranch({ ...branch, phone: event.target.value })} /></label>
+              <button className="primary-button">حفظ الفرع</button>
+            </form>
+            <DataTable rows={branches} columns={ [['name', 'الفرع'], ['address', 'العنوان'], ['warehouseCount', 'المخازن']] } />
+          </article>
+          <article className="panel form-panel">
+            <div className="panel-header"><h2>أسعار الصرف</h2></div>
+            <form className="form-grid" onSubmit={async (event) => {
+              event.preventDefault()
+              try {
+                await window.desktop.exchangeRateSave({ ...rate, rateToBase: Number(rate.rateToBase) })
+                setRate({ ...rate, rateToBase: '' })
+                setNotice('تم حفظ سعر الصرف.')
+                refresh()
+              } catch (error) { setNotice(error instanceof Error ? error.message : String(error)) }
+            }}>
+              <label>العملة<select value={rate.currencyCode} onChange={(event) => setRate({ ...rate, currencyCode: event.target.value })}>
+                {currencies.map((currency, index) => <option key={String(currency.code ?? index)} value={String(currency.code)}>{String(currency.code)} · {String(currency.name)}</option>)}
+              </select></label>
+              <label>تاريخ السعر<input type="date" required value={rate.rateDate} onChange={(event) => setRate({ ...rate, rateDate: event.target.value })} /></label>
+              <label>وحدات العملة الأساسية لكل وحدة<input type="number" min="0.000001" step="0.000001" required value={rate.rateToBase} onChange={(event) => setRate({ ...rate, rateToBase: event.target.value })} /></label>
+              <button className="primary-button">حفظ سعر الصرف</button>
+            </form>
+            <DataTable rows={currencies} columns={ [['code', 'الرمز'], ['name', 'العملة'], ['latestRate', 'آخر سعر إلى الأساسية'], ['rateDate', 'تاريخه']] } />
+          </article>
+        </div>
+      </section>
+    )
+  }
+
+function IndustryOperations() {
+    const [tab, setTab] = useState<'fuel' | 'manufacturing' | 'hospitality' | 'retail' | 'health'>('fuel')
+    const [branches, setBranches] = useState<BranchOption[]>([])
+    const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
+    const [products, setProducts] = useState<SectorProduct[]>([])
+    const [parties, setParties] = useState<SectorParty[]>([])
+    const [notice, setNotice] = useState('')
+    const [rows, setRows] = useState<SectorRow[]>([])
+    const [fuelForm, setFuelForm] = useState({ branchId: '', warehouseId: '', productId: '', name: '', capacity: '', pumpName: '', initialMeter: '0' })
+    const [fuelSale, setFuelSale] = useState({ pumpId: '', closingReading: '', actualTankQuantity: '', unitPrice: '', paid: '', customerId: '' })
+    const [recipeForm, setRecipeForm] = useState({
+      productId: '', outputQuantity: '1',
+      components: [{ productId: '', quantity: '' }]
+    })
+    const [productionForm, setProductionForm] = useState({ recipeId: '', warehouseId: '', outputQuantity: '', laborCost: '0' })
+    const [tableForm, setTableForm] = useState({ branchId: '', name: '' })
+    const [orderForm, setOrderForm] = useState({ tableId: '', warehouseId: '', orderId: '', productId: '', quantity: '1', unitPrice: '' , paid: '' })
+    const [roomForm, setRoomForm] = useState({ branchId: '', roomNumber: '', roomType: '', nightlyRate: '' })
+    const [reservationForm, setReservationForm] = useState({ roomId: '', partyId: '', checkIn: '', checkOut: '' })
+    const [checkoutForm, setCheckoutForm] = useState({ reservationId: '', paid: '0' })
+    const [variantForm, setVariantForm] = useState({ productId: '', barcode: '', size: '', color: '', expiryDate: '' })
+    const [wastageForm, setWastageForm] = useState({ branchId: '', warehouseId: '', productId: '', quantity: '', reason: '' })
+    const [patientForm, setPatientForm] = useState({ fullName: '', phone: '', dateOfBirth: '', notes: '' })
+    const [appointmentForm, setAppointmentForm] = useState({ patientId: '', branchId: '', clinic: '', appointmentAt: '', notes: '' })
+    const [serviceForm, setServiceForm] = useState({ name: '', serviceType: 'عيادة', price: '' })
+    const [encounterForm, setEncounterForm] = useState({ patientId: '', branchId: '', warehouseId: '', serviceId: '', productId: '', quantity: '1', paid: '0' })
+    const [dentalForm, setDentalForm] = useState({ patientId: '', description: '' })
+    const [sessionForm, setSessionForm] = useState({
+      planId: '', serviceId: '', branchId: '', warehouseId: '', productId: '',
+      quantity: '1', paid: '0', notes: ''
+    })
+
+    const refreshReferenceData = () => {
+      window.desktop.branchesList().then((items) => setBranches(items as BranchOption[])).catch((error: Error) => setNotice(error.message))
+      window.desktop.warehousesList().then((items) => setWarehouses(items as WarehouseOption[])).catch((error: Error) => setNotice(error.message))
+      window.desktop.productsList().then((items) => setProducts(items as SectorProduct[])).catch((error: Error) => setNotice(error.message))
+      window.desktop.partiesList().then((items) => setParties(items as SectorParty[])).catch((error: Error) => setNotice(error.message))
+    }
+    const refresh = () => {
+      refreshReferenceData()
+      const calls: Record<typeof tab, () => Promise<unknown[]>> = {
+        fuel: async () => [...await window.desktop.fuelList(), ...await window.desktop.fuelCountsList()],
+        manufacturing: async () => [...await window.desktop.manufacturingRecipesList(), ...await window.desktop.productionOrdersList()],
+        hospitality: async () => [...await window.desktop.hospitalityTablesList(), ...await window.desktop.hotelRoomsList(), ...await window.desktop.hotelReservationsList()],
+        retail: async () => [...await window.desktop.retailVariantsList(), ...await window.desktop.retailWastageList()],
+        health: async () => [...await window.desktop.medicalPatientsList(), ...await window.desktop.medicalAppointmentsList(), ...await window.desktop.medicalServicesList(), ...await window.desktop.dentalPlansList()]
+      }
+      calls[tab]().then((items) => setRows(items as SectorRow[])).catch((error: Error) => setNotice(error.message))
+    }
+    useEffect(() => { refreshReferenceData() }, [])
+    useEffect(() => { refresh() }, [tab])
+
+    const submit = async (event: React.FormEvent, action: () => Promise<unknown>, success: string) => {
+      event.preventDefault()
+      setNotice('')
+      try { await action(); setNotice(success); refresh() }
+      catch (error) { setNotice(error instanceof Error ? error.message : String(error)) }
+    }
+    const branchSelect = (value: string, onChange: (value: string) => void) => (
+      <select required value={value} onChange={(event) => onChange(event.target.value)}><option value="">اختر الفرع</option>
+        {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
+    )
+    const warehouseSelect = (value: string, onChange: (value: string) => void) => (
+      <select required value={value} onChange={(event) => onChange(event.target.value)}><option value="">اختر المخزن</option>
+        {warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {warehouse.branchName}</option>)}</select>
+    )
+    const productSelect = (value: string, onChange: (value: string) => void, required = true) => (
+      <select required={required} value={value} onChange={(event) => onChange(event.target.value)}><option value="">اختر الصنف</option>
+        {products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</select>
+    )
+    const tabs: Array<[typeof tab, string]> = [['fuel', 'الوقود'], ['manufacturing', 'التصنيع'], ['hospitality', 'المطاعم والفنادق'], ['retail', 'التجزئة'], ['health', 'الصحة والأسنان']]
+
+    return (
+      <section className="content module-page">
+        <div className="module-tabs">{tabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
+        {notice && <p className={notice.startsWith('تعذر') ? 'error-banner' : 'helper-text'}>{notice}</p>}
+        {tab === 'fuel' && <div className="split-layout">
+          <article className="panel form-panel"><div className="panel-header"><h2>خزان ومضخة</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.fuelTankSave({
+              branchId: Number(fuelForm.branchId), warehouseId: Number(fuelForm.warehouseId), productId: Number(fuelForm.productId),
+              name: fuelForm.name, capacity: Number(fuelForm.capacity), pumpName: fuelForm.pumpName, initialMeter: Number(fuelForm.initialMeter)
+            }), 'تم حفظ الخزان والمضخة.')}>
+              <label>الفرع{branchSelect(fuelForm.branchId, (value) => setFuelForm({ ...fuelForm, branchId: value }))}</label>
+              <label>المخزن{warehouseSelect(fuelForm.warehouseId, (value) => setFuelForm({ ...fuelForm, warehouseId: value }))}</label>
+              <label>صنف الوقود{productSelect(fuelForm.productId, (value) => setFuelForm({ ...fuelForm, productId: value }))}</label>
+              <label>اسم الخزان<input required value={fuelForm.name} onChange={(event) => setFuelForm({ ...fuelForm, name: event.target.value })} /></label>
+              <label>السعة<input type="number" min="0.01" required value={fuelForm.capacity} onChange={(event) => setFuelForm({ ...fuelForm, capacity: event.target.value })} /></label>
+              <label>المضخة<input value={fuelForm.pumpName} onChange={(event) => setFuelForm({ ...fuelForm, pumpName: event.target.value })} /></label>
+              <label>قراءة العداد الأولى<input type="number" min="0" value={fuelForm.initialMeter} onChange={(event) => setFuelForm({ ...fuelForm, initialMeter: event.target.value })} /></label><button className="primary-button">حفظ</button>
+            </form></article>
+          <article className="panel form-panel"><div className="panel-header"><h2>مبيعات الوقود والجرد</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.fuelSaleSave({
+              pumpId: Number(fuelSale.pumpId), closingReading: Number(fuelSale.closingReading),
+              actualTankQuantity: Number(fuelSale.actualTankQuantity), unitPrice: Number(fuelSale.unitPrice),
+              paid: Number(fuelSale.paid), partyId: fuelSale.customerId ? Number(fuelSale.customerId) : undefined,
+              saleDate: new Date().toISOString().slice(0, 10)
+            }), 'تم تسجيل البيع وترحيل المخزون والقيد.')}>
+              <label>المضخة<select required value={fuelSale.pumpId} onChange={(event) => setFuelSale({ ...fuelSale, pumpId: event.target.value })}><option value="">اختر</option>{rows.filter((row) => row.pumpId).map((row, index) => <option key={String(row.pumpId)} value={String(row.pumpId)}>{String(row.pumpName)} · {String(row.tankName)}</option>)}</select></label>
+              <p className="helper-text">قراءة العداد الافتتاحية: {String(rows.find((row) => String(row.pumpId) === fuelSale.pumpId)?.meterReading ?? '—')}</p>
+              <label>قراءة العداد الختامية<input type="number" min="0" step="0.001" required value={fuelSale.closingReading} onChange={(event) => setFuelSale({ ...fuelSale, closingReading: event.target.value })} /></label>
+              <label>كمية الخزان الفعلية بعد الجرد<input type="number" min="0" step="0.001" required value={fuelSale.actualTankQuantity} onChange={(event) => setFuelSale({ ...fuelSale, actualTankQuantity: event.target.value })} /></label>
+              <label>سعر الوحدة<input type="number" min="0" required value={fuelSale.unitPrice} onChange={(event) => setFuelSale({ ...fuelSale, unitPrice: event.target.value })} /></label>
+              <label>المبلغ المقبوض<input type="number" min="0" required value={fuelSale.paid} onChange={(event) => setFuelSale({ ...fuelSale, paid: event.target.value })} /></label>
+              <label>العميل (اختياري)<select value={fuelSale.customerId} onChange={(event) => setFuelSale({ ...fuelSale, customerId: event.target.value })}><option value="">نقدي</option>{parties.map((party) => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label><button className="primary-button">تسجيل البيع</button></form>
+            <DataTable rows={rows} columns={ [['tankName', 'الخزان'], ['pumpName', 'المضخة'], ['meterReading', 'قراءة العداد'], ['stockQuantity', 'المخزون'], ['quantity', 'كمية الجرد'], ['variance', 'الفرق']] } />
+          </article></div>}
+        {tab === 'manufacturing' && <div className="split-layout">
+          <article className="panel form-panel"><div className="panel-header"><h2>وصفة إنتاج (مكون رئيسي)</h2></div><form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.manufacturingRecipeSave({
+            productId: Number(recipeForm.productId), outputQuantity: Number(recipeForm.outputQuantity),
+            components: recipeForm.components.map((component) => ({ productId: Number(component.productId), quantity: Number(component.quantity) }))
+          }), 'تم حفظ الوصفة.')}>
+            <label>المنتج التام{productSelect(recipeForm.productId, (value) => setRecipeForm({ ...recipeForm, productId: value }))}</label>
+            {recipeForm.components.map((component, index) => <div className="form-grid" key={index}>
+              <label>المادة الخام {index + 1}{productSelect(component.productId, (value) => setRecipeForm({
+                ...recipeForm, components: recipeForm.components.map((item, itemIndex) => itemIndex === index ? { ...item, productId: value } : item)
+              }))}</label>
+              <label>الكمية<input type="number" min="0.001" step="0.001" required value={component.quantity} onChange={(event) => setRecipeForm({
+                ...recipeForm, components: recipeForm.components.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: event.target.value } : item)
+              })} /></label>
+              {recipeForm.components.length > 1 && <button className="secondary-button" type="button" onClick={() => setRecipeForm({
+                ...recipeForm, components: recipeForm.components.filter((_, itemIndex) => itemIndex !== index)
+              })}>حذف المكون</button>}
+            </div>)}
+            <button className="secondary-button" type="button" onClick={() => setRecipeForm({
+              ...recipeForm, components: [...recipeForm.components, { productId: '', quantity: '' }]
+            })}>إضافة مكون خام</button>
+            <label>كمية الناتج<input type="number" min="0.001" required value={recipeForm.outputQuantity} onChange={(event) => setRecipeForm({ ...recipeForm, outputQuantity: event.target.value })} /></label><button className="primary-button">حفظ الوصفة</button></form></article>
+          <article className="panel form-panel"><div className="panel-header"><h2>أمر تصنيع</h2></div><form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.productionOrderComplete({
+            recipeId: Number(productionForm.recipeId), warehouseId: Number(productionForm.warehouseId),
+            outputQuantity: Number(productionForm.outputQuantity), laborCost: Number(productionForm.laborCost)
+          }), 'اكتمل الإنتاج وحدث المخزون والقيد.')}>
+            <label>الوصفة<select required value={productionForm.recipeId} onChange={(event) => setProductionForm({ ...productionForm, recipeId: event.target.value })}><option value="">اختر الوصفة</option>{rows.filter((row) => row.recipeId).map((row) => <option key={String(row.recipeId)} value={String(row.recipeId)}>{String(row.productName)} · {String(row.outputQuantity)}</option>)}</select></label>
+            <label>المخزن{warehouseSelect(productionForm.warehouseId, (value) => setProductionForm({ ...productionForm, warehouseId: value }))}</label>
+            <label>كمية الإنتاج<input type="number" min="0.001" required value={productionForm.outputQuantity} onChange={(event) => setProductionForm({ ...productionForm, outputQuantity: event.target.value })} /></label>
+            <label>تكلفة التشغيل<input type="number" min="0" value={productionForm.laborCost} onChange={(event) => setProductionForm({ ...productionForm, laborCost: event.target.value })} /></label><button className="primary-button">تنفيذ الأمر</button></form><DataTable rows={rows.filter((row) => row.status)} columns={ [['productName', 'المنتج'], ['outputQuantity', 'الكمية'], ['laborCost', 'التشغيل'], ['status', 'الحالة']] } /></article>
+        </div>}
+        {tab === 'hospitality' && <div className="split-layout">
+          <article className="panel form-panel"><div className="panel-header"><h2>الطاولات والطلبات</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.hospitalityTableSave({ branchId: Number(tableForm.branchId), name: tableForm.name }), 'تمت إضافة الطاولة.')}>
+              <label>الفرع{branchSelect(tableForm.branchId, (value) => setTableForm({ ...tableForm, branchId: value }))}</label><label>اسم الطاولة<input required value={tableForm.name} onChange={(event) => setTableForm({ ...tableForm, name: event.target.value })} /></label><button className="primary-button">إضافة طاولة</button></form>
+            <form className="form-grid" onSubmit={(event) => submit(event, async () => {
+              const orderId = await window.desktop.hospitalityOrderOpen({ tableId: Number(orderForm.tableId), warehouseId: Number(orderForm.warehouseId) })
+              setOrderForm({ ...orderForm, orderId: String(orderId) })
+            }, 'تم فتح الطلب. أضف الأصناف ثم أغلقه.')}>
+              <label>طاولة<select required value={orderForm.tableId} onChange={(event) => setOrderForm({ ...orderForm, tableId: event.target.value })}><option value="">اختر المتاحة</option>{rows.filter((row) => row.status === 'available').map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name)}</option>)}</select></label>
+              <label>مخزن{warehouseSelect(orderForm.warehouseId, (value) => setOrderForm({ ...orderForm, warehouseId: value }))}</label><button className="primary-button">فتح الطلب</button></form>
+            {orderForm.orderId && <form className="form-grid" onSubmit={(event) => submit(event, async () => {
+              await window.desktop.hospitalityOrderItemAdd({ orderId: Number(orderForm.orderId), productId: Number(orderForm.productId), quantity: Number(orderForm.quantity), unitPrice: Number(orderForm.unitPrice) })
+            }, 'أضيف الصنف للطلب.')}>
+              <label>صنف{productSelect(orderForm.productId, (value) => setOrderForm({ ...orderForm, productId: value }))}</label><label>الكمية<input type="number" min="0.001" required value={orderForm.quantity} onChange={(event) => setOrderForm({ ...orderForm, quantity: event.target.value })} /></label><label>السعر<input type="number" min="0" required value={orderForm.unitPrice} onChange={(event) => setOrderForm({ ...orderForm, unitPrice: event.target.value })} /></label><button className="primary-button">إضافة صنف</button></form>}
+            {orderForm.orderId && <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.hospitalityOrderClose({ orderId: Number(orderForm.orderId), paid: Number(orderForm.paid) }), 'أغلق الطلب ورُحّلت الفاتورة.')}>
+              <label>المبلغ المدفوع<input type="number" min="0" required value={orderForm.paid} onChange={(event) => setOrderForm({ ...orderForm, paid: event.target.value })} /></label><button className="primary-button">إغلاق وترحيل</button></form>}
+          </article>
+          <article className="panel form-panel"><div className="panel-header"><h2>الغرف والحجوزات</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.hotelRoomSave({ branchId: Number(roomForm.branchId), roomNumber: roomForm.roomNumber, roomType: roomForm.roomType, nightlyRate: Number(roomForm.nightlyRate) }), 'تمت إضافة الغرفة.')}>
+              <label>الفرع{branchSelect(roomForm.branchId, (value) => setRoomForm({ ...roomForm, branchId: value }))}</label><label>رقم الغرفة<input required value={roomForm.roomNumber} onChange={(event) => setRoomForm({ ...roomForm, roomNumber: event.target.value })} /></label><label>النوع<input required value={roomForm.roomType} onChange={(event) => setRoomForm({ ...roomForm, roomType: event.target.value })} /></label><label>سعر الليلة<input type="number" min="0" required value={roomForm.nightlyRate} onChange={(event) => setRoomForm({ ...roomForm, nightlyRate: event.target.value })} /></label><button className="primary-button">إضافة غرفة</button></form>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.hotelReservationSave({ roomId: Number(reservationForm.roomId), partyId: reservationForm.partyId ? Number(reservationForm.partyId) : undefined, checkIn: reservationForm.checkIn, checkOut: reservationForm.checkOut }), 'تم تسجيل الحجز.')}>
+              <label>الغرفة<select required value={reservationForm.roomId} onChange={(event) => setReservationForm({ ...reservationForm, roomId: event.target.value })}><option value="">اختر غرفة متاحة</option>{rows.filter((row) => row.roomNumber && row.status === 'available').map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.roomNumber)} · {String(row.nightlyRate)}</option>)}</select></label>
+              <label>النزيل<select value={reservationForm.partyId} onChange={(event) => setReservationForm({ ...reservationForm, partyId: event.target.value })}><option value="">بدون ملف طرف</option>{parties.map((party) => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label><label>الوصول<input type="date" required value={reservationForm.checkIn} onChange={(event) => setReservationForm({ ...reservationForm, checkIn: event.target.value })} /></label><label>المغادرة<input type="date" required value={reservationForm.checkOut} onChange={(event) => setReservationForm({ ...reservationForm, checkOut: event.target.value })} /></label><button className="primary-button">حجز</button></form>
+            <DataTable rows={rows.filter((row) => row.checkIn)} columns={ [['guestName', 'النزيل'], ['roomNumber', 'الغرفة'], ['checkIn', 'الوصول'], ['checkOut', 'المغادرة'], ['status', 'الحالة']] } />
+            {rows.some((row) => row.status === 'booked') && <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.hotelCheckout({ reservationId: Number(checkoutForm.reservationId), paid: Number(checkoutForm.paid) }), 'تم تسجيل المغادرة والفاتورة.')}>
+              <label>الحجز<select required value={checkoutForm.reservationId} onChange={(event) => setCheckoutForm({ ...checkoutForm, reservationId: event.target.value })}><option value="">اختر الحجز النشط</option>{rows.filter((row) => row.status === 'booked' && row.checkIn).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.guestName ?? 'بدون اسم')} · غرفة {String(row.roomNumber)} · {String(row.checkOut)}</option>)}</select></label>
+              <label>المبلغ المحصل<input type="number" min="0" required value={checkoutForm.paid} onChange={(event) => setCheckoutForm({ ...checkoutForm, paid: event.target.value })} /></label><button className="primary-button">تسجيل المغادرة والفاتورة</button>
+            </form>}
+          </article>
+        </div>}
+        {tab === 'retail' && <div className="split-layout">
+          <article className="panel form-panel"><div className="panel-header"><h2>باركود ومتغيرات الصنف</h2></div><form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.retailVariantSave({
+            productId: Number(variantForm.productId), barcode: variantForm.barcode, size: variantForm.size,
+            color: variantForm.color, expiryDate: variantForm.expiryDate || undefined
+          }), 'تم حفظ الباركود/المتغير.')}>
+            <label>الصنف{productSelect(variantForm.productId, (value) => setVariantForm({ ...variantForm, productId: value }))}</label><label>الباركود<input value={variantForm.barcode} onChange={(event) => setVariantForm({ ...variantForm, barcode: event.target.value })} /></label><label>المقاس<input value={variantForm.size} onChange={(event) => setVariantForm({ ...variantForm, size: event.target.value })} /></label><label>اللون<input value={variantForm.color} onChange={(event) => setVariantForm({ ...variantForm, color: event.target.value })} /></label><label>الصلاحية<input type="date" value={variantForm.expiryDate} onChange={(event) => setVariantForm({ ...variantForm, expiryDate: event.target.value })} /></label><button className="primary-button">حفظ المتغير</button></form></article>
+          <article className="panel form-panel"><div className="panel-header"><h2>تسجيل تالف / هالك</h2></div><form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.retailWastageSave({
+            branchId: Number(wastageForm.branchId), warehouseId: Number(wastageForm.warehouseId), productId: Number(wastageForm.productId),
+            quantity: Number(wastageForm.quantity), reason: wastageForm.reason
+          }), 'تم تسجيل التالف وخصمه من المخزون.')}>
+            <label>الفرع{branchSelect(wastageForm.branchId, (value) => setWastageForm({ ...wastageForm, branchId: value }))}</label><label>المخزن{warehouseSelect(wastageForm.warehouseId, (value) => setWastageForm({ ...wastageForm, warehouseId: value }))}</label><label>الصنف{productSelect(wastageForm.productId, (value) => setWastageForm({ ...wastageForm, productId: value }))}</label><label>الكمية<input type="number" min="0.001" step="0.001" required value={wastageForm.quantity} onChange={(event) => setWastageForm({ ...wastageForm, quantity: event.target.value })} /></label><label>السبب<input required value={wastageForm.reason} onChange={(event) => setWastageForm({ ...wastageForm, reason: event.target.value })} /></label><button className="primary-button">ترحيل التالف</button></form><DataTable rows={rows.filter((row) => row.reason)} columns={ [['productName', 'الصنف'], ['quantity', 'الكمية'], ['reason', 'السبب'], ['branchName', 'الفرع']] } /></article>
+        </div>}
+        {tab === 'health' && <div className="split-layout">
+          <article className="panel form-panel"><div className="panel-header"><h2>المرضى والمواعيد</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.medicalPatientSave(patientForm), 'تم فتح ملف المريض.')}>
+              <label>اسم المريض<input required value={patientForm.fullName} onChange={(event) => setPatientForm({ ...patientForm, fullName: event.target.value })} /></label><label>الهاتف<input value={patientForm.phone} onChange={(event) => setPatientForm({ ...patientForm, phone: event.target.value })} /></label><label>تاريخ الميلاد<input type="date" value={patientForm.dateOfBirth} onChange={(event) => setPatientForm({ ...patientForm, dateOfBirth: event.target.value })} /></label><label>ملاحظات<input value={patientForm.notes} onChange={(event) => setPatientForm({ ...patientForm, notes: event.target.value })} /></label><button className="primary-button">إنشاء الملف</button></form>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.medicalAppointmentSave({ patientId: Number(appointmentForm.patientId), branchId: Number(appointmentForm.branchId), clinic: appointmentForm.clinic, appointmentAt: appointmentForm.appointmentAt, notes: appointmentForm.notes }), 'تم حجز الموعد.')}>
+              <label>المريض<select required value={appointmentForm.patientId} onChange={(event) => setAppointmentForm({ ...appointmentForm, patientId: event.target.value })}><option value="">اختر</option>{rows.filter((row) => row.fullName).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.fullName)}</option>)}</select></label><label>الفرع{branchSelect(appointmentForm.branchId, (value) => setAppointmentForm({ ...appointmentForm, branchId: value }))}</label><label>العيادة<input required value={appointmentForm.clinic} onChange={(event) => setAppointmentForm({ ...appointmentForm, clinic: event.target.value })} /></label><label>التاريخ والوقت<input type="datetime-local" required value={appointmentForm.appointmentAt} onChange={(event) => setAppointmentForm({ ...appointmentForm, appointmentAt: event.target.value })} /></label><button className="primary-button">حجز موعد</button></form>
+            <DataTable rows={rows.filter((row) => row.fileNumber)} columns={ [['fileNumber', 'رقم الملف'], ['patientName', 'المريض'], ['clinic', 'العيادة'], ['appointmentAt', 'الموعد'], ['status', 'الحالة']] } />
+          </article>
+          <article className="panel form-panel"><div className="panel-header"><h2>الخدمات والفوترة والصيدلية</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.medicalServiceSave({ ...serviceForm, price: Number(serviceForm.price) }), 'تم تعريف الخدمة.')}>
+              <label>الخدمة الطبية<input required value={serviceForm.name} onChange={(event) => setServiceForm({ ...serviceForm, name: event.target.value })} /></label><label>القسم / النوع<input value={serviceForm.serviceType} onChange={(event) => setServiceForm({ ...serviceForm, serviceType: event.target.value })} /></label><label>السعر<input type="number" min="0" required value={serviceForm.price} onChange={(event) => setServiceForm({ ...serviceForm, price: event.target.value })} /></label><button className="primary-button">حفظ الخدمة</button></form>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.medicalEncounterSave({
+              patientId: Number(encounterForm.patientId), branchId: Number(encounterForm.branchId), warehouseId: Number(encounterForm.warehouseId),
+              serviceId: Number(encounterForm.serviceId), productId: encounterForm.productId ? Number(encounterForm.productId) : undefined,
+              quantity: Number(encounterForm.quantity), paid: Number(encounterForm.paid)
+            }), 'تم إنشاء الفاتورة وخصم الدواء وترحيل القيد.')}>
+              <label>المريض<select required value={encounterForm.patientId} onChange={(event) => setEncounterForm({ ...encounterForm, patientId: event.target.value })}><option value="">اختر المريض</option>{rows.filter((row) => row.fullName).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.fullName)}</option>)}</select></label><label>الخدمة<select required value={encounterForm.serviceId} onChange={(event) => setEncounterForm({ ...encounterForm, serviceId: event.target.value })}><option value="">اختر الخدمة</option>{rows.filter((row) => row.serviceType).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name)} · {String(row.price)}</option>)}</select></label><label>الفرع{branchSelect(encounterForm.branchId, (value) => setEncounterForm({ ...encounterForm, branchId: value }))}</label><label>المخزن{warehouseSelect(encounterForm.warehouseId, (value) => setEncounterForm({ ...encounterForm, warehouseId: value }))}</label>              <label>دواء / مستلزم اختياري{productSelect(encounterForm.productId, (value) => setEncounterForm({ ...encounterForm, productId: value }), false)}</label><label>الكمية<input type="number" min="0.001" value={encounterForm.quantity} onChange={(event) => setEncounterForm({ ...encounterForm, quantity: event.target.value })} /></label><label>المقبوض<input type="number" min="0" value={encounterForm.paid} onChange={(event) => setEncounterForm({ ...encounterForm, paid: event.target.value })} /></label><button className="primary-button">اعتماد الخدمة والفاتورة</button></form>
+          </article>
+          <article className="panel form-panel"><div className="panel-header"><h2>خطط الأسنان والجلسات</h2></div>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.dentalPlanSave({ patientId: Number(dentalForm.patientId), description: dentalForm.description }), 'تم إنشاء الخطة.')}>
+              <label>المريض<select required value={dentalForm.patientId} onChange={(event) => setDentalForm({ ...dentalForm, patientId: event.target.value })}><option value="">اختر المريض</option>{rows.filter((row) => row.fullName).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.fullName)}</option>)}</select></label><label>الخطة<input required value={dentalForm.description} onChange={(event) => setDentalForm({ ...dentalForm, description: event.target.value })} /></label><button className="primary-button">حفظ الخطة</button></form>
+            <form className="form-grid" onSubmit={(event) => submit(event, () => window.desktop.dentalSessionComplete({
+              planId: Number(sessionForm.planId), serviceId: Number(sessionForm.serviceId),
+              branchId: Number(sessionForm.branchId), warehouseId: Number(sessionForm.warehouseId),
+              productId: sessionForm.productId ? Number(sessionForm.productId) : undefined,
+              quantity: Number(sessionForm.quantity), paid: Number(sessionForm.paid), notes: sessionForm.notes
+            }), 'تم تسجيل الجلسة وإنشاء فاتورتها.')}>
+              <label>الخطة<select required value={sessionForm.planId} onChange={(event) => setSessionForm({ ...sessionForm, planId: event.target.value })}><option value="">اختر الخطة</option>{rows.filter((row) => row.description && row.patientName).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.patientName)} · {String(row.description)}</option>)}</select></label><label>الخدمة<select required value={sessionForm.serviceId} onChange={(event) => setSessionForm({ ...sessionForm, serviceId: event.target.value })}><option value="">اختر الخدمة</option>{rows.filter((row) => row.serviceType).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name)}</option>)}</select></label>
+              <label>الفرع{branchSelect(sessionForm.branchId, (value) => setSessionForm({ ...sessionForm, branchId: value }))}</label><label>المخزن{warehouseSelect(sessionForm.warehouseId, (value) => setSessionForm({ ...sessionForm, warehouseId: value }))}</label>
+              <label>مستلزم اختياري{productSelect(sessionForm.productId, (value) => setSessionForm({ ...sessionForm, productId: value }), false)}</label><label>كمية المستلزم<input type="number" min="0.001" value={sessionForm.quantity} onChange={(event) => setSessionForm({ ...sessionForm, quantity: event.target.value })} /></label><label>المقبوض<input type="number" min="0" value={sessionForm.paid} onChange={(event) => setSessionForm({ ...sessionForm, paid: event.target.value })} /></label><label>ملاحظات<input value={sessionForm.notes} onChange={(event) => setSessionForm({ ...sessionForm, notes: event.target.value })} /></label><button className="primary-button">إكمال الجلسة</button></form>
+            <DataTable rows={rows.filter((row) => row.patientName && row.description)} columns={ [['patientName', 'المريض'], ['description', 'الخطة'], ['sessions', 'الجلسات'], ['status', 'الحالة']] } />
+          </article>
+        </div>}
+      </section>
+    )
+  }

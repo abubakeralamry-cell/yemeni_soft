@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { copyFileSync } from 'node:fs'
 import { PDFParse } from 'pdf-parse'
+import { createWorker } from 'tesseract.js'
 import {
   getDashboardData,
   initializeDatabase,
@@ -39,7 +40,44 @@ import {
   createPurchaseInvoiceImport,
   listPurchaseInvoiceImports,
   approvePurchaseInvoiceImport,
-  type PurchaseImportData
+  type PurchaseImportData,
+  listCurrencies,
+  saveExchangeRate,
+  listBranches,
+  saveBranch,
+  listFuelAssets,
+  saveFuelTank,
+  addFuelPump,
+  recordFuelSale,
+  listFuelCounts,
+  saveManufacturingRecipe,
+  listManufacturingRecipes,
+  completeProductionOrder,
+  listProductionOrders,
+  listRetailVariants,
+  saveRetailVariant,
+  recordRetailWastage,
+  listRetailWastage,
+  createHospitalityTable,
+  listHospitalityTables,
+  openHospitalityOrder,
+  addHospitalityOrderItem,
+  closeHospitalityOrder,
+  saveHotelRoom,
+  listHotelRooms,
+  bookHotelRoom,
+  listHotelReservations,
+  checkoutHotelRoom,
+  createMedicalPatient,
+  listMedicalPatients,
+  createMedicalAppointment,
+  listMedicalAppointments,
+  saveMedicalService,
+  listMedicalServices,
+  recordMedicalEncounter,
+  createDentalPlan,
+  listDentalPlans,
+  completeDentalSession
 } from './database'
 
 let mainWindow: BrowserWindow | null = null
@@ -148,6 +186,43 @@ app.whenReady().then(() => {
   ipcMain.handle('funds:list', () => listTransferAccounts())
   ipcMain.handle('funds:transfer', (_event, input) => saveFundTransfer(input))
   ipcMain.handle('funds:transfers', () => listFundTransfers())
+  ipcMain.handle('currencies:list', () => listCurrencies())
+  ipcMain.handle('currencies:rate:save', (_event, input) => saveExchangeRate(input))
+  ipcMain.handle('branches:list', () => listBranches())
+  ipcMain.handle('branches:save', (_event, input) => saveBranch(input))
+  ipcMain.handle('fuel:list', () => listFuelAssets())
+  ipcMain.handle('fuel:tank:save', (_event, input) => saveFuelTank(input))
+  ipcMain.handle('fuel:pump:save', (_event, input) => addFuelPump(input))
+  ipcMain.handle('fuel:sale:save', (_event, input) => recordFuelSale(input))
+  ipcMain.handle('fuel:counts:list', () => listFuelCounts())
+  ipcMain.handle('manufacturing:recipes:list', () => listManufacturingRecipes())
+  ipcMain.handle('manufacturing:recipe:save', (_event, input) => saveManufacturingRecipe(input))
+  ipcMain.handle('manufacturing:order:complete', (_event, input) => completeProductionOrder(input))
+  ipcMain.handle('manufacturing:orders:list', () => listProductionOrders())
+  ipcMain.handle('retail:variants:list', () => listRetailVariants())
+  ipcMain.handle('retail:variant:save', (_event, input) => saveRetailVariant(input))
+  ipcMain.handle('retail:wastage:save', (_event, input) => recordRetailWastage(input))
+  ipcMain.handle('retail:wastage:list', () => listRetailWastage())
+  ipcMain.handle('hospitality:tables:list', () => listHospitalityTables())
+  ipcMain.handle('hospitality:table:save', (_event, input) => createHospitalityTable(input))
+  ipcMain.handle('hospitality:order:open', (_event, input) => openHospitalityOrder(input))
+  ipcMain.handle('hospitality:order:item:add', (_event, input) => addHospitalityOrderItem(input))
+  ipcMain.handle('hospitality:order:close', (_event, input) => closeHospitalityOrder(input))
+  ipcMain.handle('hospitality:rooms:list', () => listHotelRooms())
+  ipcMain.handle('hospitality:room:save', (_event, input) => saveHotelRoom(input))
+  ipcMain.handle('hospitality:reservation:save', (_event, input) => bookHotelRoom(input))
+  ipcMain.handle('hospitality:reservations:list', () => listHotelReservations())
+  ipcMain.handle('hospitality:reservation:checkout', (_event, input) => checkoutHotelRoom(input))
+  ipcMain.handle('medical:patients:list', () => listMedicalPatients())
+  ipcMain.handle('medical:patient:save', (_event, input) => createMedicalPatient(input))
+  ipcMain.handle('medical:appointments:list', () => listMedicalAppointments())
+  ipcMain.handle('medical:appointment:save', (_event, input) => createMedicalAppointment(input))
+  ipcMain.handle('medical:services:list', () => listMedicalServices())
+  ipcMain.handle('medical:service:save', (_event, input) => saveMedicalService(input))
+  ipcMain.handle('medical:encounter:save', (_event, input) => recordMedicalEncounter(input))
+  ipcMain.handle('medical:dental:plans:list', () => listDentalPlans())
+  ipcMain.handle('medical:dental:plan:save', (_event, input) => createDentalPlan(input))
+  ipcMain.handle('medical:dental:session:complete', (_event, input) => completeDentalSession(input))
   ipcMain.handle('journal:save', (_event, input) => saveManualJournal(input))
   ipcMain.handle('users:list', () => listUsers())
   ipcMain.handle('users:save', (_event, input) => saveUser(input))
@@ -183,14 +258,38 @@ app.whenReady().then(() => {
     } finally {
       await parser.destroy()
     }
+    let ocrUsed = false
+    if (extractedText.replace(/\s/g, '').length < 30) {
+      const imageParser = new PDFParse({ data: buffer })
+      let screenshots: Awaited<ReturnType<typeof imageParser.getScreenshot>>
+      try {
+        screenshots = await imageParser.getScreenshot({ scale: 1.5, first: 10, imageBuffer: true, imageDataUrl: false })
+      } finally {
+        await imageParser.destroy()
+      }
+      if (screenshots.pages.length === 0) throw new Error('لم يتم العثور على صفحات قابلة للقراءة في PDF')
+      const worker = await createWorker('ara+eng')
+      try {
+        const ocrPages: string[] = []
+        for (let index = 0; index < screenshots.pages.length; index += 1) {
+          const result = await worker.recognize(Buffer.from(screenshots.pages[index].data))
+          ocrPages.push(`--- الصفحة ${index + 1} ---\n${result.data.text}`)
+        }
+        extractedText = ocrPages.join('\n')
+        ocrUsed = true
+      } finally {
+        await worker.terminate()
+      }
+    }
     const extractedData = parsePurchaseInvoiceText(extractedText)
     const fileName = filePath.split(/[\\/]/).pop() || 'invoice.pdf'
     const importId = createPurchaseInvoiceImport({
       fileName,
       extractedText,
-      extractedData
+      extractedData,
+      ocrUsed
     })
-    return { importId, fileName, extractedData, extractedText }
+    return { importId, fileName, extractedData, extractedText, ocrUsed }
   })
   ipcMain.handle('search:global', (_event, query) => globalSearch(query))
   ipcMain.handle('backup:create', (_event, destination?: string) => {

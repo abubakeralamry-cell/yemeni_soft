@@ -14,7 +14,8 @@
     "better-sqlite3": "^12.4.1",
     "pdf-parse": "^2.4.5",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
